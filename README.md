@@ -60,6 +60,7 @@ adapter.validate_json('{"instrument":{"t":"trades.Bond","v":{"amount":1.5}}}')
 | a class, so also an enum | its module and qualified name: `"trades.Bond"` |
 | a class given one by `@tagged` | that |
 | `Annotated[T, ...]` | the `__tag__` of the first of its metadata which has one: else the tag of `T` |
+| a name given to a type, as `type Price = ...` | the tag of that type |
 
 `tag(tp)` gives the tag of a type. Give a class a tag of its own so that it may be moved or renamed, and what
 was written of it still be read:

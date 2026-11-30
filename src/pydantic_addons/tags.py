@@ -7,7 +7,7 @@ import datetime as dt
 import uuid
 from collections.abc import Callable
 from decimal import Decimal
-from typing import Annotated, Any, get_args, get_origin
+from typing import Annotated, Any, TypeAliasType, get_args, get_origin
 from weakref import WeakKeyDictionary
 
 # Those whose tag is their name, in lower case
@@ -53,7 +53,10 @@ def tag(tp: Any) -> str:
     - Any other class, so an enum: its module and qualified name, as "trades.Bond"
     - Annotated[T, ...]: the __tag__ of the first of its metadata which has one, as an annotation of a size of int
       may: else the tag of T
+    - A name given to a type, by a type statement: the tag of that type
     """
+    if isinstance(tp, TypeAliasType):
+        return tag(tp.__value__)
     if get_origin(tp) is Annotated:
         inner, *metadata = get_args(tp)
         for item in metadata:

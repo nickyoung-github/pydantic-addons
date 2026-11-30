@@ -10,8 +10,15 @@ It is Annotated[A | B, DISCRIMINATED], so whatever reads annotations finds the m
 members in the union. pydantic is one such, which the marker tells how to read and write it.
 """
 
-from operator import itemgetter
-from typing import TYPE_CHECKING, Annotated, Any, Union, get_args, get_origin
+from typing import (
+    TYPE_CHECKING,
+    Annotated,
+    Any,
+    TypeAliasType,
+    Union,
+    get_args,
+    get_origin,
+)
 
 from .tags import tag
 
@@ -32,18 +39,24 @@ class DiscriminatedMarker:
             raise TypeError(
                 f"The members of DiscriminatedUnion{list(members)} do not each have a tag of their own: {tags}"
             )
-        tagged = cs.tagged_union_schema(
-            {
-                name: cs.typed_dict_schema(
-                    {
-                        "t": cs.typed_dict_field(cs.str_schema()),
-                        "v": cs.typed_dict_field(handler.generate_schema(member)),
-                    },
-                    extra_behavior="forbid",
-                )
-                for member, name in zip(members, tags, strict=True)
-            },
-            "t",
+        schemas = [handler.generate_schema(member) for member in members]
+
+        def tagged(entries: Any, **how: Any) -> Any:
+            return cs.tagged_union_schema(
+                {
+                    name: entries(
+                        {"t": how["field"](cs.str_schema()), "v": how["field"](schema)},
+                        extra_behavior="forbid",
+                    )
+                    for name, schema in zip(tags, schemas, strict=True)
+                },
+                "t",
+            )
+
+        # Read as the fields of a model are, which have the configuration of what holds them: as those of a
+        # typed dict, which has its own, do not. So that bytes, say, are read as the model reads them
+        read = cs.no_info_after_validator_function(
+            _value, tagged(cs.model_fields_schema, field=cs.model_field)
         )
 
         # The tag of a value is that of the member whose class it is of: exactly, as a subclass is another type,
@@ -62,7 +75,6 @@ class DiscriminatedMarker:
                 f"{value!r} is of no member of DiscriminatedUnion{list(members)}"
             )
 
-        read = cs.no_info_after_validator_function(itemgetter("v"), tagged)
         return cs.json_or_python_schema(
             json_schema=read,
             # In Python, also a value of a member, as itself
@@ -70,16 +82,26 @@ class DiscriminatedMarker:
                 [read, handler(source)], mode="left_to_right"
             ),
             serialization=cs.plain_serializer_function_ser_schema(
-                with_tag, return_schema=tagged
+                with_tag,
+                return_schema=tagged(cs.typed_dict_schema, field=cs.typed_dict_field),
             ),
         )
 
 
+def _value(read: tuple[dict[str, Any], Any, Any]) -> Any:
+    """The value of what was read as fields: which are given with what else a model has"""
+    return read[0]["v"]
+
+
 def _class(member: Any) -> Any:
-    """The class whose instances are values of a member: that annotated, or which a generic is of"""
-    while get_origin(member) is Annotated:
-        member = get_args(member)[0]
-    return get_origin(member) or member
+    """The class whose instances are values of a member: that annotated or named, or which a generic is of"""
+    while True:
+        if get_origin(member) is Annotated:
+            member = get_args(member)[0]
+        elif isinstance(member, TypeAliasType):
+            member = member.__value__
+        else:
+            return get_origin(member) or member
 
 
 DISCRIMINATED = DiscriminatedMarker()

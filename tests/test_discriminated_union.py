@@ -9,7 +9,7 @@ from enum import Enum
 from typing import Annotated, Any, Union, get_args, get_origin
 
 import pytest
-from pydantic import BaseModel, TypeAdapter, ValidationError
+from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
 from pydantic_core import PydanticSerializationError
 
 from pydantic_addons import (
@@ -215,6 +215,32 @@ def test_with_other_annotations():
     assert sized.validate_json('{"t": "date", "v": "2026-01-02"}') == dt.date(
         2026, 1, 2
     )
+
+
+type Price = Annotated[Decimal, "of two places"]
+
+
+def test_a_member_named_by_a_type_statement():
+    adapter = TypeAdapter(DiscriminatedUnion[Price, int])
+    assert adapter.dump_json(Decimal("1.50")) == b'{"t":"decimal","v":"1.50"}'
+    assert adapter.validate_json('{"t":"decimal","v":"1.50"}') == Decimal("1.50")
+
+
+def test_members_are_read_and_written_as_what_holds_them_is():
+    class Held(BaseModel):
+        model_config = ConfigDict(
+            ser_json_bytes="base64", val_json_bytes="base64", strict=True
+        )
+        either: DiscriminatedUnion[bytes, int]
+
+    text = Held(either=b"\x00").model_dump_json()
+    assert text == '{"either":{"t":"bytes","v":"AA=="}}'
+    assert Held.model_validate_json(text).either == b"\x00"
+    # Nor is an int read from a string, as it would be were it not strict
+    with pytest.raises(ValidationError):
+        Held.model_validate_json('{"either":{"t":"int","v":"5"}}')
+    lax = TypeAdapter(DiscriminatedUnion[bytes, int])
+    assert lax.validate_json('{"t":"int","v":"5"}') == 5
 
 
 def test_json_schema():
