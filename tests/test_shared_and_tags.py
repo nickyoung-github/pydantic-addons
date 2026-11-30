@@ -8,9 +8,9 @@ import uuid
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import Enum
-from typing import Annotated, get_args, get_origin
+from typing import Annotated, Literal, get_args, get_origin
 
-from pydantic import TypeAdapter
+from pydantic import BaseModel, TypeAdapter
 
 import pydantic_addons
 from pydantic_addons import SHARED, Shared, SharedMarker, tag, tagged
@@ -56,6 +56,12 @@ def test_tags():
     class Derived(Named):
         pass
 
+    class Model(BaseModel):
+        pass
+
+    class Other:
+        pass
+
     plain = {
         bool: "bool",
         int: "int",
@@ -71,8 +77,10 @@ def test_tags():
     }
     for tp, name in plain.items():
         assert tag(tp) == name
+    # A dataclass, an enum and a model are a program's own, so are named with their module
     assert tag(Party) == f"{__name__}.Party"
     assert tag(Side) == f"{__name__}.test_tags.<locals>.Side"
+    assert tag(Model) == f"{__name__}.test_tags.<locals>.Model"
     # That given: which a subclass, being another type, does not have
     assert tag(Named) == "party.v1"
     assert tag(Derived).endswith(".Derived")
@@ -80,8 +88,9 @@ def test_tags():
     sized = type("Size", (), {"__tag__": "uint8"})()
     assert tag(Shared[Party]) == tag(Party)
     assert tag(Annotated[int, "other", sized]) == "uint8"
-    # And of what is not a class
-    assert tag(tuple[int, ...]) == "tuple[int, ...]"
+    # And anything else by its name: a class which is none of those, and what is not a class
+    assert tag(Other) == "other" and tag(tuple[int, ...]) == "tuple"
+    assert tag(Literal[1]) == "literal"
 
 
 def test_pydantic_is_not_imported():

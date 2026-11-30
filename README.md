@@ -56,11 +56,11 @@ adapter.validate_json('{"instrument":{"t":"trades.Bond","v":{"amount":1.5}}}')
 
 | Type | Tag |
 |---|---|
-| `bool`, `int`, `float`, `str`, `bytes`, `date`, `time`, `datetime`, `timedelta`, `UUID`, `Decimal` | its name, in lower case: `"int"`, `"uuid"` |
-| a class, so also an enum | its module and qualified name: `"trades.Bond"` |
 | a class given one by `@tagged` | that |
+| any other dataclass, enum or pydantic model | its module and qualified name: `"trades.Bond"` |
 | `Annotated[T, ...]` | the `__tag__` of the first of its metadata which has one: else the tag of `T` |
 | a name given to a type, as `type Price = ...` | the tag of that type |
+| anything else | its name, in lower case: `"int"`, `"datetime"`, `"uuid"` |
 
 `tag(tp)` gives the tag of a type. Give a class a tag of its own so that it may be moved or renamed, and what
 was written of it still be read:
