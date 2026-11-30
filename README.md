@@ -46,11 +46,36 @@ adapter.validate_json('{"instrument":{"t":"trades.Bond","v":{"amount":1.5}}}')
 ```
 
 - It is written as `{"t": tag, "v": value}`, and read from that with its entries in either order. In Python, a
-  value of a member is also validated as itself.
+  value of a member is also validated as itself: but not what one may be made from, as a `dict` of its fields,
+  which another may be made from too.
 - A value is to be of a member exactly. A subclass of a member's is another type, with a tag of its own, so is
   not written unless it is itself a member: nor is a `bool` as an `int`. An `int` is written as the `float` it
   is, where it may not be an `int`.
 - The members are to have tags of their own.
+
+### As a struct
+
+Arrow, and so Parquet, has no union which most tools read. There a union is a struct with a field for each
+member, named by its tag, of which one is not null. pydantic writes it so if its context has `AS_STRUCT`:
+
+```python
+from pydantic_addons import AS_STRUCT
+
+adapter.dump_python(Trade(Bond(1.5)), context={AS_STRUCT: True})
+# {'instrument': {'trades.Bond': {'amount': 1.5}}}
+```
+
+And it reads one, of what Python holds, without being asked: with the fields of the other members, which are
+null, or without them.
+
+```python
+adapter.validate_python(
+    {"instrument": {"trades.Cash": None, "trades.Bond": {"amount": 1.5}}}
+)
+# Trade(instrument=Bond(amount=1.5))
+```
+
+JSON is always `{"t": tag, "v": value}`.
 
 ### Tags
 
