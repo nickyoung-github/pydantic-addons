@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
 from pydantic_core import PydanticSerializationError
 
 from pydantic_addons import (
+    AS_STRUCT,
     DISCRIMINATED,
     DiscriminatedMarker,
     DiscriminatedUnion,
@@ -154,6 +155,72 @@ def test_in_python_a_value_of_a_member_is_itself():
         adapter.validate_python("x")
 
 
+def test_in_python_what_a_member_is_made_from_is_not_one():
+    adapter = TypeAdapter(DiscriminatedUnion[Cash, Bond, int])
+    # Which either class may be made from
+    for value in ({"amount": 1.5}, {"t": "int"}, [1.5], None):
+        with pytest.raises(ValidationError):
+            adapter.validate_python(value)
+    tagged = {"t": f"{Bond.__module__}.Bond", "v": {"amount": 1.5}}
+    assert adapter.validate_python(tagged) == Bond(1.5)
+
+
+def test_as_a_struct():
+    """Of a field for each member, of which one is not null: as it is where there are no unions"""
+    adapter = TypeAdapter(Trade)
+    cash, bond, swap = (
+        f"{Cash.__module__}.{name}" for name in ("Cash", "Bond", "Swap")
+    )
+    trade = Trade(Swap((Cash(1.0), Bond(2.0))), 5)
+    struct = {
+        "instrument": {
+            "swap.v1": {"legs": [{cash: {"amount": 1.0}}, {bond: {"amount": 2.0}}]}
+        },
+        "either": {"int": 5},
+    }
+    context = {AS_STRUCT: True}
+    assert swap != "swap.v1"
+    assert adapter.dump_python(trade, mode="json", context=context) == struct
+    assert json.loads(adapter.dump_json(trade, context=context)) == struct
+    # As it is tagged, unless asked
+    for other in (None, {}, {AS_STRUCT: False}, "context"):
+        written = adapter.dump_python(trade, mode="json", context=other)
+        assert written["either"] == {"t": "int", "v": 5}
+
+    # Read, of what Python holds, with the fields of its other members: which are null
+    read = {
+        "instrument": {
+            cash: None,
+            bond: None,
+            "swap.v1": {
+                "legs": (
+                    {cash: {"amount": 1.0}, bond: None},
+                    {cash: None, bond: {"amount": 2.0}},
+                )
+            },
+        },
+        "either": {"int": 5, "str": None},
+    }
+    assert adapter.validate_python(read) == trade
+    assert adapter.validate_python(struct) == trade
+    # An int is the float it is, here too
+    real = TypeAdapter(DiscriminatedUnion[float, str])
+    assert real.dump_python(1, context=context) == {"float": 1.0}
+    assert type(real.validate_python({"float": 1, "str": None})) is float
+    # One field is not null, and it is a member's
+    for value in (
+        {"float": 1.0, "str": "a"},
+        {"float": None, "str": None},
+        {"float": 1.0, "int": None},
+        {"float": "a"},
+    ):
+        with pytest.raises(ValidationError):
+            real.validate_python(value)
+    # Nor is it read as a struct from JSON, in which it is tagged
+    with pytest.raises(ValidationError):
+        real.validate_json('{"float": 1.0}')
+
+
 def test_a_value_is_to_be_of_a_member_exactly():
     class Senior(Bond):
         pass
@@ -244,9 +311,14 @@ def test_members_are_read_and_written_as_what_holds_them_is():
 
 
 def test_json_schema():
-    adapter: TypeAdapter[Any] = TypeAdapter(DiscriminatedUnion[Cash, Bond])
+    adapter: TypeAdapter[Any] = TypeAdapter(DiscriminatedUnion[Cash, int])
     for mode in ("validation", "serialization"):
         schema = adapter.json_schema(mode=mode)
-        tags = {f"{Cash.__module__}.Cash", f"{Cash.__module__}.Bond"}
-        assert set(schema["discriminator"]["mapping"]) == tags, mode
-        assert len(schema["oneOf"]) == 2
+        # Each member with its tag, which says which it is
+        assert schema["discriminator"]["propertyName"] == "t", mode
+        first, second = schema["oneOf"]
+        assert first["properties"]["t"]["const"] == f"{Cash.__module__}.Cash"
+        assert first["properties"]["v"] == {"$ref": "#/$defs/Cash"}
+        assert second["properties"]["t"]["const"] == "int"
+        assert second["properties"]["v"]["type"] == "integer"
+        assert first["required"] == second["required"] == ["t", "v"]
