@@ -1,0 +1,110 @@
+# pydantic-addons
+
+Annotations for the fields of dataclasses and models, which [pydantic](https://docs.pydantic.dev) reads and
+writes, and which do not depend on it. To a type checker each is the type it annotates. pydantic is imported only
+when it asks an annotation how to read and write it, so a library may use them, and read them for itself, whether
+or not pydantic is installed: as [dataclass-native](https://github.com/nickyoung-github/dataclass-native) does.
+
+```
+pip install pydantic-addons
+```
+
+Python 3.13 or later.
+
+## DiscriminatedUnion
+
+A union whose value is written with a tag, which says which member it is of. So members which are written alike
+are told apart when read: as two classes of the same fields are not, by a plain union.
+
+```python
+from dataclasses import dataclass
+
+from pydantic import TypeAdapter
+from pydantic_addons import DiscriminatedUnion
+
+
+@dataclass(frozen=True)
+class Cash:
+    amount: float
+
+
+@dataclass(frozen=True)
+class Bond:
+    amount: float
+
+
+@dataclass(frozen=True)
+class Trade:
+    instrument: DiscriminatedUnion[Cash, Bond]
+
+
+adapter = TypeAdapter(Trade)
+adapter.dump_json(Trade(Bond(1.5)))
+# b'{"instrument":{"t":"trades.Bond","v":{"amount":1.5}}}'
+adapter.validate_json('{"instrument":{"t":"trades.Bond","v":{"amount":1.5}}}')
+# Trade(instrument=Bond(amount=1.5))
+```
+
+- It is written as `{"t": tag, "v": value}`, and read from that with its entries in either order. In Python, a
+  value of a member is also validated as itself.
+- A value is to be of a member exactly. A subclass of a member's is another type, with a tag of its own, so is
+  not written unless it is itself a member: nor is a `bool` as an `int`. An `int` is written as the `float` it
+  is, where it may not be an `int`.
+- The members are to have tags of their own.
+
+### Tags
+
+| Type | Tag |
+|---|---|
+| `bool`, `int`, `float`, `str`, `bytes`, `date`, `time`, `datetime`, `timedelta`, `UUID`, `Decimal` | its name, in lower case: `"int"`, `"uuid"` |
+| a class, so also an enum | its module and qualified name: `"trades.Bond"` |
+| a class given one by `@tagged` | that |
+| `Annotated[T, ...]` | the `__tag__` of the first of its metadata which has one: else the tag of `T` |
+
+`tag(tp)` gives the tag of a type. Give a class a tag of its own so that it may be moved or renamed, and what
+was written of it still be read:
+
+```python
+from pydantic_addons import tagged
+
+
+@tagged("bond.v1")
+@dataclass(frozen=True)
+class Bond:
+    amount: float
+```
+
+A subclass does not have the tag its base was given: it is another type.
+
+## Shared
+
+`Shared[A]` says that the value is shared with whatever else holds it, not a copy of its own: `Shared[A]`,
+`Shared[A | B]`, `Shared[A] | None`.
+
+What that is, is for whatever reads the annotation to say. dataclass-native holds a shared object natively by a
+pointer which counts its references, and writes it once for all that share it. To pydantic it is `A`: validated
+and written as the value, wherever it is held.
+
+## Reading the annotations
+
+Each is `Annotated`, with a marker in its metadata: `DISCRIMINATED`, a `DiscriminatedMarker`, on the union of
+the members, and `SHARED`, a `SharedMarker`, on the type.
+
+```python
+from typing import get_args
+
+from pydantic_addons import DISCRIMINATED, SHARED, DiscriminatedUnion, Shared
+
+get_args(DiscriminatedUnion[Cash, Bond])  # (Cash | Bond, DISCRIMINATED)
+get_args(Shared[Cash])  # (Cash, SHARED)
+```
+
+## Development
+
+```
+uv sync
+uv run pre-commit install
+uv run pytest
+```
+
+A release is a tag `v1.2.3`, which is its version: the release workflow builds it and publishes it to PyPI.

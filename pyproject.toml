@@ -1,0 +1,64 @@
+[project]
+name = "pydantic-addons"
+description = "Annotations which pydantic reads and writes, without depending on it: DiscriminatedUnion and Shared"
+authors = [
+    {name = "Nick Young", email = "nick.young.github@gmail.com"}
+]
+readme = "README.md"
+license = {file = "LICENSE"}
+requires-python = ">=3.13"
+
+classifiers = [
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Operating System :: OS Independent"
+]
+
+dynamic = ["version"]
+
+# None: pydantic is imported only when it asks an annotation how to read and write it
+dependencies = []
+
+[build-system]
+requires = ["setuptools>=64", "setuptools-scm>=8"]
+build-backend = "setuptools.build_meta"
+
+# The version is that of the latest tag, e.g. v1.2.3
+[tool.setuptools_scm]
+version_file = "src/pydantic_addons/_version.py"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+pydantic_addons = ["py.typed"]
+
+[dependency-groups]
+dev = [
+    "pre-commit>=4.7.0",
+    "pydantic>=2.14.4",
+    "pyright>=1.1.414",
+    "pytest",
+    "pytest-cov",
+    "ruff>=0.17.5",
+]
+
+[tool.pyright]
+include = ["src", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.coverage.run]
+source = ["pydantic_addons"]
+branch = true
+# One test is of a process of its own, in which pydantic is not imported
+patch = ["subprocess"]
+omit = ["*/_version.py"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
