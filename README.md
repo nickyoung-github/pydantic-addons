@@ -111,6 +111,41 @@ What that is, is for whatever reads the annotation to say. dataclass-native hold
 pointer which counts its references, and writes it once for all that share it. To pydantic it is `A`: validated
 and written as the value, wherever it is held.
 
+## frozendict
+
+`frozendict` is a dict which cannot be changed, and so may be hashed: Python's own from 3.15, and before that the
+one of the [frozendict](https://pypi.org/project/frozendict) package, which is installed with this one. So a field
+is declared the same whichever it is, and pydantic reads and writes it: any mapping is validated as a dict of those
+keys and values is, and a frozendict made of it, and it is written as a dict is.
+
+```python
+from dataclasses import dataclass
+
+from pydantic import TypeAdapter
+from pydantic_addons import frozendict
+
+
+@dataclass(frozen=True)
+class Limits:
+    by_desk: frozendict[str, int] = frozendict()
+
+
+limits = TypeAdapter(Limits).validate_python({"by_desk": {"rates": "5"}})
+# Limits(by_desk=frozendict({'rates': 5}))
+hash(limits)  # As it is frozen, and so is all it holds
+TypeAdapter(Limits).dump_json(limits)
+# b'{"by_desk":{"rates":5}}'
+```
+
+The two are not the same type. Python's own is not a `dict`. The package's is one, and what is given here is a
+subclass of it, which tells pydantic how to read and write it, as pydantic does Python's own without being told:
+so one made by the package itself is not of it, but is equal to one which is. And pydantic differs a little
+between them: written to Python, and not to JSON, Python's own is still a frozendict, where the other is a dict;
+and only Python's own is refused a dict where pydantic is strict.
+
+ruff does not know that one may be a default, as it cannot be changed, unless it is told:
+`extend-immutable-calls = ["pydantic_addons.frozendict"]`, of `[tool.ruff.lint.flake8-bugbear]`.
+
 ## HeldInArrow
 
 A protocol, of a class whose objects may be held as [Arrow](https://arrow.apache.org) tables, and made of them. A

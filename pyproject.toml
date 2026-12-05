@@ -14,13 +14,17 @@ classifiers = [
     "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Operating System :: OS Independent"
 ]
 
 dynamic = ["version"]
 
-# None: pydantic is imported only when it asks an annotation how to read and write it
-dependencies = []
+# Not pydantic, which is imported only when it asks an annotation how to read and write it
+dependencies = [
+    # Python's own from 3.15
+    "frozendict>=2.4; python_version < '3.15'",
+]
 
 [build-system]
 requires = ["setuptools>=64", "setuptools-scm>=8"]
@@ -45,6 +49,10 @@ dev = [
     "pytest-cov",
     "ruff>=0.17.5",
 ]
+
+[tool.ruff.lint.flake8-bugbear]
+# Which cannot be changed, so may be a default
+extend-immutable-calls = ["pydantic_addons.frozendict"]
 
 [tool.pyright]
 include = ["src", "tests"]
