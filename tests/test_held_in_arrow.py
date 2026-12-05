@@ -12,9 +12,7 @@ class Held:
     name: str
 
     @classmethod
-    def __arrow_tables__(
-        cls, objects: Sequence[Self]
-    ) -> tuple[Any, Mapping[str, Any]]:
+    def __arrow_tables__(cls, objects: Sequence[Self]) -> tuple[Any, Mapping[str, Any]]:
         return [{"name": obj.name} for obj in objects], {}
 
     @classmethod
@@ -31,9 +29,7 @@ class Written:
     name: str
 
     @classmethod
-    def __arrow_tables__(
-        cls, objects: Sequence[Self]
-    ) -> tuple[Any, Mapping[str, Any]]:
+    def __arrow_tables__(cls, objects: Sequence[Self]) -> tuple[Any, Mapping[str, Any]]:
         return [], {}
 
 

@@ -21,9 +21,7 @@ class HeldInArrow(Protocol):
     """
 
     @classmethod
-    def __arrow_tables__(
-        cls, objects: Sequence[Self]
-    ) -> tuple[Any, Mapping[str, Any]]:
+    def __arrow_tables__(cls, objects: Sequence[Self]) -> tuple[Any, Mapping[str, Any]]:
         """
         The table of the objects, and by its tag that of each class which they may share: whether or not any
         object of it is shared, so that the tables of no objects say how any are held
