@@ -111,6 +111,34 @@ What that is, is for whatever reads the annotation to say. dataclass-native hold
 pointer which counts its references, and writes it once for all that share it. To pydantic it is `A`: validated
 and written as the value, wherever it is held.
 
+## HeldInArrow
+
+A protocol, of a class whose objects may be held as [Arrow](https://arrow.apache.org) tables, and made of them. A
+class is of it by having its two methods: so that what holds objects in tables, as a store of them does, asks a
+class to hold its own, without knowing what makes it able to. The classes of dataclass-native are of it.
+
+```python
+from pydantic_addons import HeldInArrow, tag
+
+if issubclass(Trade, HeldInArrow):
+    root, shared = Trade.__arrow_tables__(trades)
+    parties = Party.__from_arrow_tables__(shared[tag(Party)], {}, {})
+    Trade.__from_arrow_tables__(
+        root, {}, {tag(Party): parties}
+    )  # The trades, of those parties
+```
+
+- The objects are a table: a row for each, and a column for each field.
+- An object which they share, by a `Shared` field, is a row of the table of its own class, and the field holds the
+  number of that row. `__arrow_tables__` gives the table of each class which they may share, by its tag: whether
+  or not any object of it is shared, so that the tables of no objects say how any are held.
+- `__from_arrow_tables__` may be given objects which have been made of rows of those tables, by tag: each where
+  its row is, or `None` where that is to be read. One given is the object of its row, which is not read: so what
+  reads several tables which refer to the same objects has one object of each, and a table may be left out, if
+  the object of each of its rows which is referred to is given.
+- A table is pyarrow's, or of whatever else has Arrow's PyCapsule interface. What its columns are of, beyond this,
+  is for the class to say.
+
 ## Reading the annotations
 
 Each is `Annotated`, with a marker in its metadata: `DISCRIMINATED`, a `DiscriminatedMarker`, on the union of
