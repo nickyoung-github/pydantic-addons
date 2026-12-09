@@ -11,6 +11,17 @@ pip install pydantic-addons
 
 Python 3.13 or later.
 
+## Contents
+
+- [DiscriminatedUnion](#discriminatedunion)
+  - [As a struct](#as-a-struct)
+  - [Tags](#tags)
+- [Shared](#shared)
+- [frozendict](#frozendict)
+- [HeldInArrow](#heldinarrow)
+- [Reading the annotations](#reading-the-annotations)
+- [Development](#development)
+
 ## DiscriminatedUnion
 
 A union whose value is written with a tag, which says which member it is of. So members which are written alike
