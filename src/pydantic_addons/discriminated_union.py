@@ -4,7 +4,8 @@ DiscriminatedUnion[A, B, ...]: a union whose value is written with a tag, which 
     {"t": tag, "v": value}
 
 So members which are written alike, as two classes of the same fields are, are told apart when read. The tags are
-those of tags.tag.
+those of tags.tag, asked for when a value is first read or written: so a class may be given its tag after a class
+which holds it in a union is defined.
 
 Where there are no unions, as in Arrow and so Parquet, it is instead a struct of a field for each member, named by
 its tag, of which one is not null:
@@ -17,7 +18,7 @@ It is Annotated[A | B, DISCRIMINATED], so whatever reads annotations finds the m
 members in the union. pydantic is one such, which the marker tells how to read and write it.
 """
 
-from operator import methodcaller
+from functools import cache
 from typing import (
     TYPE_CHECKING,
     Annotated,
@@ -33,6 +34,9 @@ from .tags import tag
 AS_STRUCT = "pydantic_addons.as_struct"
 """In the context given to pydantic when it writes: that a DiscriminatedUnion is to be written as a struct"""
 
+# In the metadata of its schema: what gives the schema it is described by, in JSON schema
+_DESCRIBED = "pydantic_addons.described"
+
 
 class DiscriminatedMarker:
     """Annotated metadata marking a union as discriminated"""
@@ -45,60 +49,79 @@ class DiscriminatedMarker:
         from pydantic_core import core_schema as cs
 
         members = get_args(source)
-        tags = [tag(member) for member in members]
-        if len(set(tags)) < len(tags):
-            raise TypeError(
-                f"The members of DiscriminatedUnion{list(members)} do not each have a tag of their own: {tags}"
-            )
         schemas = [handler.generate_schema(member) for member in members]
+        # So that members which share a tag are refused now, if they do already
+        _tags(members)
+        # The tags are asked for again when first needed, and kept: by then a class may have been given a tag of
+        # its own, though the class which holds it in the union was defined before
+        tags = cache(lambda: _tags(members))
+        positions = cache(
+            lambda: {name: position for position, name in enumerate(tags())}
+        )
 
-        def tagged(entries: Any, field: Any) -> dict[str, Any]:
-            return {
-                name: entries(
-                    {"t": field(cs.literal_schema([name])), "v": field(schema)},
+        def tagged(entries: Any, field: Any, names: Any = None) -> list[Any]:
+            # Each member as its entries "t" and "v". The tag is any text, unless the names are given
+            return [
+                entries(
+                    {
+                        "t": field(
+                            cs.literal_schema([names[position]])
+                            if names
+                            else cs.str_schema()
+                        ),
+                        "v": field(schema),
+                    },
                     extra_behavior="forbid",
                 )
-                for name, schema in zip(tags, schemas, strict=True)
-            }
+                for position, schema in enumerate(schemas)
+            ]
+
+        def member_read(given: Any) -> int | None:
+            name = given.get("t") if isinstance(given, dict) else None
+            return positions().get(name) if isinstance(name, str) else None
 
         # Read as the fields of a model are, which have the configuration of what holds them: as those of a
         # typed dict, which has its own, do not. So that bytes, say, are read as the model reads them
+        fields = tagged(cs.model_fields_schema, cs.model_field)
         read = cs.no_info_after_validator_function(
-            _value,
-            cs.tagged_union_schema(tagged(cs.model_fields_schema, cs.model_field), "t"),
+            _value, cs.tagged_union_schema(dict(enumerate(fields)), member_read)
         )
 
-        # The tag of a value is that of the member whose class it is of: exactly, as a subclass is another type,
-        # with a tag of its own
-        by_class: dict[Any, str] = {}
-        for member, name in zip(members, tags, strict=True):
-            by_class.setdefault(_class(member), name)
+        # The member a value is of is that whose class it is of: exactly, as a subclass is another type, with a
+        # tag of its own
+        by_class: dict[Any, int] = {}
+        for position, member in enumerate(members):
+            by_class.setdefault(_class(member), position)
 
         def with_tag(value: Any, info: Any) -> dict[str, Any]:
-            name = by_class.get(type(value))
-            if name is None:
+            position = by_class.get(type(value))
+            if position is None:
                 if type(value) is not int or float not in by_class:
                     raise TypeError(
                         f"{value!r} is of no member of DiscriminatedUnion{list(members)}"
                     )
                 # An int is the float it is, where it may not be an int
-                name, value = by_class[float], float(value)
+                position, value = by_class[float], float(value)
+            name = tags()[position]
             if isinstance(info.context, dict) and info.context.get(AS_STRUCT):
                 return {name: value}
             return {"t": name, "v": value}
 
-        # Each as it is written: or all as a struct, which has no entry "t"
-        written = tagged(cs.typed_dict_schema, cs.typed_dict_field) | {
-            "": cs.typed_dict_schema(
-                {
-                    name: cs.typed_dict_field(schema, required=False)
-                    for name, schema in zip(tags, schemas, strict=True)
-                }
-            )
+        def member_written(written: dict[str, Any]) -> int:
+            # A struct has one field, named by the tag: its members are numbered below zero
+            if len(written) == 1:
+                return ~positions()[next(iter(written))]
+            return positions()[written["t"]]
+
+        # Each member as it is written: tagged, or as the one field of a struct
+        entries = tagged(cs.typed_dict_schema, cs.typed_dict_field)
+        written = dict(enumerate(entries)) | {
+            ~position: cs.dict_schema(cs.str_schema(), schema)
+            for position, schema in enumerate(schemas)
         }
 
         def from_struct(value: Any) -> Any:
-            if isinstance(value, dict) and value and by_tag.issuperset(value):
+            if isinstance(value, dict) and value and positions().keys() >= value.keys():
                 held = [(k, v) for k, v in value.items() if v is not None]
                 if len(held) != 1:
                     raise ValueError(
@@ -114,7 +137,12 @@ class DiscriminatedMarker:
                 raise ValueError("Not of a member of the union, nor tagged")  # noqa: TRY004
             return value
 
-        by_tag = frozenset(tags)
+        def described() -> Any:
+            # As it is read from JSON, which is as it is written: with each member's tag, as it is when asked
+            names = tags()
+            fields = tagged(cs.model_fields_schema, cs.model_field, names)
+            return cs.tagged_union_schema(dict(zip(names, fields, strict=True)), "t")
+
         classes = tuple(cls for cls in by_class if isinstance(cls, type))
         return cs.json_or_python_schema(
             json_schema=read,
@@ -129,15 +157,23 @@ class DiscriminatedMarker:
             serialization=cs.plain_serializer_function_ser_schema(
                 with_tag,
                 info_arg=True,
-                return_schema=cs.tagged_union_schema(
-                    written, methodcaller("get", "t", "")
-                ),
+                return_schema=cs.tagged_union_schema(written, member_written),
             ),
+            metadata={_DESCRIBED: described},
         )
 
     def __get_pydantic_json_schema__(self, schema: Any, handler: Any) -> Any:
-        # As it is read from JSON, which is as it is written
-        return handler(schema["json_schema"])
+        return handler(schema["metadata"][_DESCRIBED]())
+
+
+def _tags(members: tuple[Any, ...]) -> tuple[str, ...]:
+    """The tag of each member, which are to differ"""
+    tags = tuple(tag(member) for member in members)
+    if len(set(tags)) < len(tags):
+        raise TypeError(
+            f"The members of DiscriminatedUnion{list(members)} do not each have a tag of their own: {list(tags)}"
+        )
+    return tags
 
 
 def _value(read: tuple[dict[str, Any], Any, Any]) -> Any:
