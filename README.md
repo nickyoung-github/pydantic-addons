@@ -93,6 +93,7 @@ JSON is always `{"t": tag, "v": value}`.
 | Type | Tag |
 |---|---|
 | a class given one by `@tagged` | that |
+| any other class which has a `__tag__` that is text | that |
 | any other dataclass, enum or pydantic model | its module and qualified name: `"trades.Bond"` |
 | `Annotated[T, ...]` | the `__tag__` of the first of its metadata which has one: else the tag of `T` |
 | a name given to a type, as `type Price = ...` | the tag of that type |
@@ -112,6 +113,25 @@ class Bond:
 ```
 
 A subclass does not have the tag its base was given: it is another type.
+
+A class may instead say its own tag, as `__tag__`. Its subclasses have it too, unless it is worked out of the
+class: as by a descriptor which gives the name each class is registered under.
+
+```python
+class Registered:
+    def __get__(self, obj, cls) -> str | None:
+        return names.get(
+            cls
+        )  # None, of a class with no name: whose tag is then as of any other
+
+
+class Instrument:
+    __tag__ = Registered()
+```
+
+A union asks for the tags of its members when it first reads or writes a value, or is described by a JSON schema,
+and keeps them. So a class may be given its tag after a class which holds it in a union is defined: as when
+classes are registered under names once all are defined.
 
 ## Shared
 

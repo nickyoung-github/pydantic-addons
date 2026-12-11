@@ -84,6 +84,27 @@ def test_tags():
     # That given: which a subclass, being another type, does not have
     assert tag(Named) == "party.v1"
     assert tag(Derived).endswith(".Derived")
+    # What a class says its own is: which may be worked out of the class, and is not if it gives no text
+    names: dict[type, str] = {}
+
+    class Registered:
+        def __get__(self, obj, cls) -> str | None:
+            return names.get(cls)
+
+    @dataclass
+    class Says:
+        __tag__ = Registered()
+
+    class SaysToo(Says):
+        pass
+
+    names[Says] = "says"
+    assert tag(Says) == "says" and tag(SaysToo).endswith(".SaysToo")
+    # That given by @tagged is before it
+    assert tag(tagged("given")(Says)) == "given"
+    # Nor is a property, which gives the tag of an object and not of its class
+    sizes = type("Sizes", (), {"__tag__": property(lambda self: "uint8")})
+    assert tag(sizes) == "sizes"
     # Of what is annotated, unless an annotation has its own
     sized = type("Size", (), {"__tag__": "uint8"})()
     assert tag(Shared[Party]) == tag(Party)

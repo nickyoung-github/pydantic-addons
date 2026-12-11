@@ -248,6 +248,52 @@ def test_members_are_to_have_tags_of_their_own():
     with pytest.raises(TypeError, match="do not each have a tag of their own"):
         TypeAdapter(DiscriminatedUnion[Cash, Other])
 
+    # Nor if one is given the tag of another after the union is made: which is found when a value is first read
+    @dataclass
+    class Late:
+        amount: float
+
+    adapter = TypeAdapter(DiscriminatedUnion[Cash, Late])
+    tagged(f"{Cash.__module__}.Cash")(Late)
+    with pytest.raises(TypeError, match="do not each have a tag of their own"):
+        adapter.validate_json('{"t": "x", "v": {"amount": 1.5}}')
+
+
+def test_a_class_may_be_given_its_tag_after_what_holds_it_is_defined():
+    @dataclass(frozen=True)
+    class Late:
+        amount: float
+
+    @dataclass(frozen=True)
+    class Holder:
+        held: DiscriminatedUnion[Late, int]
+
+    adapter = TypeAdapter(Holder)
+    tagged("late.v1")(Late)
+    holder = Holder(Late(1.5))
+    text = adapter.dump_json(holder)
+    assert json.loads(text) == {"held": {"t": "late.v1", "v": {"amount": 1.5}}}
+    assert adapter.validate_json(text) == holder
+    struct = {"held": {"late.v1": {"amount": 1.5}}}
+    assert adapter.dump_python(holder, context={AS_STRUCT: True}) == struct
+    assert adapter.validate_python(struct) == holder
+    described = adapter.json_schema()["properties"]["held"]["oneOf"][0]
+    assert described["properties"]["t"]["const"] == "late.v1"
+    # The tags are kept once a value has been read or written
+    tagged("late.v2")(Late)
+    assert adapter.dump_json(holder) == text
+
+
+def test_json_schema_is_of_the_tags_as_they_are_when_it_is_asked_for():
+    @dataclass(frozen=True)
+    class Late:
+        amount: float
+
+    adapter = TypeAdapter(DiscriminatedUnion[Late, int])
+    tagged("late.v1")(Late)
+    first = adapter.json_schema()["oneOf"][0]
+    assert first["properties"]["t"]["const"] == "late.v1"
+
 
 def test_a_class_which_holds_itself():
     adapter = TypeAdapter(Node)
